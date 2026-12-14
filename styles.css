@@ -98,7 +98,7 @@ button { color: inherit; }
 .view-controls-divider { height: 14px; margin: 0 4px; border-left: 1px solid #393b44; }
 .view-controls .projection-button { width: auto; padding: 0 4px; font: 8px var(--mono); letter-spacing: .05em; }
 .projection-button span { padding-left: 5px; font-size: 11px; }
-.canvas-stats { position: absolute; z-index: 2; top: 17px; right: 18px; color: #858790; font: 8px var(--mono); letter-spacing: .06em; pointer-events: none; }
+.canvas-stats { position: absolute; z-index: 2; top: 17px; right: 92px; color: #858790; font: 8px var(--mono); letter-spacing: .06em; pointer-events: none; }
 .stats-sep { padding: 0 5px; color: #54565f; }
 .stage-footer { height: 35px; padding: 0 18px; display: flex; align-items: center; gap: 14px; border-top: 1px solid #26282f; color: #777982; font: 8px var(--mono); }
 kbd { padding: 2px 4px; border: 1px solid #393b43; border-radius: 3px; color: #b7b7bd; font: 8px var(--mono); }
@@ -168,6 +168,7 @@ kbd { padding: 2px 4px; border: 1px solid #393b43; border-radius: 3px; color: #b
   .brand-caption { display: none; }
   .stage-footer { gap: 8px; }
   .view-cube { right: 14px; }
+  .canvas-stats { right: 78px; }
   .viewport-label { left: 13px; }
 }
 @media (max-height: 700px) {
