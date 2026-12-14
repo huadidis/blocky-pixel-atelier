@@ -146,7 +146,11 @@ function applyModel(next) {
 }
 
 function setGrid() {
-  if (world.userData.grid) world.remove(world.userData.grid);
+  if (world.userData.grid) {
+    world.remove(world.userData.grid);
+    world.userData.grid.geometry.dispose();
+    world.userData.grid.material.dispose();
+  }
   const grid = new THREE.GridHelper(currentModel.size, currentModel.size, "#62646b", "#41434a");
   grid.position.y = 0.005;
   grid.material.opacity = 0.54;
@@ -158,6 +162,7 @@ function setGrid() {
 }
 
 function renderModel() {
+  for (const material of new Set(voxelsGroup.children.map(mesh => mesh.material))) material.dispose();
   voxelsGroup.clear();
   const layerVisibility = new Map(currentModel.layers.map(layer => [layer.id, layer.visible]));
   const materials = new Map();
