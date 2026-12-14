@@ -3,7 +3,8 @@ import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const DIRECTIONS = ["front", "back", "left", "right"];
 const DEFAULT_PALETTE = ["#f2a65a", "#e36b68", "#d986b6", "#be9ae0", "#8ca8f4", "#78c9cf", "#8fcf91", "#d1da78", "#f2d588", "#efe9d8", "#78808e", "#4c515e", "#8c5848", "#bd755e", "#6f8f64", "#d14e63"];
-const STORAGE_KEY = "blocky-four-view-model-v1";
+const STORAGE_KEY = "blocky-four-view-model-v2";
+const LEGACY_STORAGE_KEY = "blocky-four-view-model-v1";
 const MAX_HISTORY = 40;
 const FACE_DEFS = [
   { direction: "front", delta: [0, 0, 1], normal: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
@@ -56,7 +57,7 @@ let modelMesh = null;
 let gridHelper = null;
 let gridSize = 0;
 let currentView = "front";
-let currentModel = makeStarterModel();
+let currentModel = makeBlankModel();
 let activeTool = "draw";
 let undoStack = [];
 let redoStack = [];
@@ -70,7 +71,7 @@ function emptyViews(size) {
   return Object.fromEntries(DIRECTIONS.map(direction => [direction, Array(size * size).fill(null)]));
 }
 
-function makeStarterModel() {
+function makeExampleModel() {
   const size = 16;
   const voxels = new Map();
   const addBox = (x0, x1, y0, y1, z0, z1, color) => {
@@ -138,7 +139,12 @@ function makeStarterModel() {
       }
     }
   }
-  return { name: "little garden", size, palette: [...DEFAULT_PALETTE], selectedColor: "#e36b68", views };
+  return { name: "little garden", size, palette: [...DEFAULT_PALETTE], selectedColor: "#e36b68", views, activeViews: Object.fromEntries(DIRECTIONS.map(direction => [direction, true])) };
+}
+
+function makeBlankModel() {
+  const size = 16;
+  return { name: "untitled model", size, palette: [...DEFAULT_PALETTE], selectedColor: DEFAULT_PALETTE[0], views: emptyViews(size), activeViews: Object.fromEntries(DIRECTIONS.map(direction => [direction, false])) };
 }
 
 function normalizeModel(data) {
@@ -151,10 +157,41 @@ function normalizeModel(data) {
       views[direction] = views[direction].map((_, index) => /^#[0-9a-fA-F]{6}$/.test(source[index] || "") ? source[index].toLowerCase() : null);
     }
   }
+  const activeViews = Object.fromEntries(DIRECTIONS.map(direction => [
+    direction,
+    data.activeViews?.[direction] === true || views[direction].some(Boolean),
+  ]));
   const palette = Array.isArray(data.palette) ? data.palette.filter(color => /^#[0-9a-fA-F]{6}$/.test(color)).slice(0, 32) : [];
   const selectedColor = /^#[0-9a-fA-F]{6}$/.test(data.selectedColor || "") ? data.selectedColor.toLowerCase() : DEFAULT_PALETTE[0];
   if (!palette.some(color => color.toLowerCase() === selectedColor)) palette.push(selectedColor);
-  return { name: String(data.name || "untitled model").slice(0, 40), size, palette: palette.length ? palette : [...DEFAULT_PALETTE], selectedColor, views };
+  return { name: String(data.name || "untitled model").slice(0, 40), size, palette: palette.length ? palette : [...DEFAULT_PALETTE], selectedColor, views, activeViews };
+}
+
+function loadLegacyModel() {
+  const legacyData = localStorage.getItem(LEGACY_STORAGE_KEY);
+  if (!legacyData) return makeBlankModel();
+  const saved = normalizeModel(JSON.parse(legacyData));
+  const example = makeExampleModel();
+  if (saved.size !== example.size) return saved;
+
+  const changedViews = DIRECTIONS.filter(direction =>
+    saved.views[direction].some((color, index) => color !== example.views[direction][index]),
+  );
+  if (changedViews.length === DIRECTIONS.length) return saved;
+
+  const views = emptyViews(saved.size);
+  const activeViews = Object.fromEntries(DIRECTIONS.map(direction => [direction, false]));
+  for (const direction of changedViews) {
+    views[direction] = saved.views[direction];
+    activeViews[direction] = true;
+  }
+  currentView = changedViews[0] || "front";
+  return {
+    ...saved,
+    name: saved.name === "little garden" ? "untitled model" : saved.name,
+    views,
+    activeViews,
+  };
 }
 
 function cloneModel(model) {
@@ -189,8 +226,7 @@ function syncUI() {
     const active = button.dataset.view === currentView;
     button.classList.toggle("is-active", active);
     button.setAttribute("aria-selected", String(active));
-    const painted = currentModel.views[button.dataset.view].filter(Boolean).length;
-    button.dataset.filled = String(painted > 0);
+    button.dataset.filled = String(currentModel.activeViews[button.dataset.view]);
   });
   document.querySelectorAll("[data-tool]").forEach(button => button.classList.toggle("is-active", button.dataset.tool === activeTool));
   syncHistoryButtons();
@@ -224,6 +260,12 @@ function buildVoxelMap(model) {
   const size = model.size;
   const voxelMap = new Map();
   const { front, back, left, right } = model.views;
+  const frontActive = model.activeViews.front;
+  const backActive = model.activeViews.back;
+  const leftActive = model.activeViews.left;
+  const rightActive = model.activeViews.right;
+  if (!frontActive && !backActive && !leftActive && !rightActive) return voxelMap;
+
   for (let y = 0; y < size; y += 1) {
     for (let z = 0; z < size; z += 1) {
       for (let x = 0; x < size; x += 1) {
@@ -231,9 +273,17 @@ function buildVoxelMap(model) {
         const backColor = back[y * size + size - 1 - x];
         const leftColor = left[y * size + z];
         const rightColor = right[y * size + size - 1 - z];
-        if (frontColor && backColor && leftColor && rightColor) {
-          voxelMap.set(`${x},${y},${z}`, { x, y, z, frontColor, backColor, leftColor, rightColor });
-        }
+        const matchesFrontBack = (!frontActive || frontColor) && (!backActive || backColor);
+        const matchesLeftRight = (!leftActive || leftColor) && (!rightActive || rightColor);
+        if (!matchesFrontBack || !matchesLeftRight) continue;
+        const fallbackColor = frontColor || backColor || leftColor || rightColor || model.selectedColor;
+        voxelMap.set(`${x},${y},${z}`, {
+          x, y, z,
+          frontColor: frontColor || backColor || leftColor || rightColor || fallbackColor,
+          backColor: backColor || frontColor || rightColor || leftColor || fallbackColor,
+          leftColor: leftColor || rightColor || frontColor || backColor || fallbackColor,
+          rightColor: rightColor || leftColor || backColor || frontColor || fallbackColor,
+        });
       }
     }
   }
@@ -401,11 +451,12 @@ function editCell(cell) {
     return false;
   }
   const nextColor = activeTool === "erase" ? null : currentModel.selectedColor;
-  if (pixels[index] === nextColor) return false;
+  if (pixels[index] === nextColor && (activeTool === "erase" || currentModel.activeViews[currentView])) return false;
   if (!strokeChanged) {
     remember();
     strokeChanged = true;
   }
+  if (activeTool !== "erase") currentModel.activeViews[currentView] = true;
   pixels[index] = nextColor;
   return true;
 }
@@ -582,7 +633,7 @@ document.querySelector("#exportButton").addEventListener("click", () => {
 });
 document.querySelector("#newProjectButton").addEventListener("click", () => {
   remember();
-  currentModel = { name: "untitled model", size: 16, palette: [...DEFAULT_PALETTE], selectedColor: DEFAULT_PALETTE[0], views: emptyViews(16) };
+  currentModel = makeBlankModel();
   currentView = "front";
   renderAll();
   focusModel();
@@ -621,9 +672,9 @@ window.addEventListener("resize", resizeRenderer);
 new ResizeObserver(resizeRenderer).observe(viewport);
 try {
   const stored = localStorage.getItem(STORAGE_KEY);
-  if (stored) currentModel = normalizeModel(JSON.parse(stored));
+  currentModel = stored ? normalizeModel(JSON.parse(stored)) : loadLegacyModel();
 } catch {
-  currentModel = makeStarterModel();
+  currentModel = makeBlankModel();
 }
 
 camera.position.set(currentModel.size * 1.8, currentModel.size * 1.5, currentModel.size * 2.1);
@@ -632,4 +683,5 @@ drawPixelCanvas();
 renderModel();
 resizeRenderer();
 updateZoomReadout();
+persistModel();
 animate();

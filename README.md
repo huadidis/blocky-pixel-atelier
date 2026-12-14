@@ -1,6 +1,6 @@
 # BLOCKY — Pixel Model Studio
 
-Draw front, back, left, and right pixel views. The editor intersects their silhouettes to build a voxel volume and colors each exposed side from its matching drawing.
+Draw front, back, left, and right pixel views. The first view makes a depth extrusion immediately; drawing other views intersects and refines that volume. Exposed sides use colors from their matching drawing.
 
 ## Run locally
 
@@ -15,7 +15,7 @@ The 3D preview uses Three.js from jsDelivr, so an internet connection is require
 ## Controls
 
 - Choose a direction tab, then use the pencil, eraser, and color picker on its pixel canvas.
-- Matching painted cells across all four views become solid voxels.
+- The first painted view extrudes through the model depth; other painted views trim it to their silhouettes.
 - Right-drag in the 3D preview to orbit; use the buttons or scroll to zoom.
 - Undo or redo with the buttons or Ctrl+Z / Ctrl+Y.
 - Save or import four-view project JSON; export the selected view as PNG.
