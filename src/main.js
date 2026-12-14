@@ -2,7 +2,16 @@ import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const DEFAULT_PALETTE = ["#f2a65a", "#e36b68", "#d986b6", "#be9ae0", "#8ca8f4", "#78c9cf", "#8fcf91", "#d1da78", "#f2d588", "#efe9d8", "#78808e", "#4c515e", "#8c5848", "#bd755e", "#6f8f64", "#d14e63"];
-const STORAGE_KEY = "blocky-pixel-model-v1";
+const BASE_FACE_COLORS = { right: "#4c515e", left: "#41464f", top: "#626960", bottom: "#343841", front: "#353b45", back: "#454a55" };
+const FACE_TILES = [
+  { name: "right", column: 2, row: 1 },
+  { name: "left", column: 0, row: 1 },
+  { name: "top", column: 1, row: 0 },
+  { name: "bottom", column: 1, row: 2 },
+  { name: "front", column: 1, row: 1 },
+  { name: "back", column: 3, row: 1 },
+];
+const STORAGE_KEY = "blocky-uv-model-v1";
 const MAX_HISTORY = 40;
 
 const viewport = document.querySelector("#viewport");
@@ -43,8 +52,9 @@ scene.add(fillLight);
 
 const modelGroup = new THREE.Group();
 scene.add(modelGroup);
-const pixelsGroup = new THREE.Group();
-modelGroup.add(pixelsGroup);
+let modelMesh = null;
+let uvTexture = null;
+let gridHelper = null;
 const unitGeometry = new THREE.BoxGeometry(1, 1, 1);
 
 let activeTool = "draw";
@@ -56,9 +66,9 @@ let strokeChanged = false;
 let previousCell = null;
 let toastTimer;
 let gridVisible = true;
-let gridHelper = null;
 
 function makeStarterModel() {
+  const size = 16;
   const rows = [
     "................",
     "......PPP.......",
@@ -80,26 +90,34 @@ function makeStarterModel() {
   const colors = { P: "#e36b68", Y: "#f2d588", G: "#8fcf91", B: "#bd755e" };
   const pixels = [];
   rows.forEach((row, y) => [...row].forEach((symbol, x) => {
-    if (colors[symbol]) pixels.push({ x, y, color: colors[symbol] });
+    if (colors[symbol]) pixels.push({ x: size + x, y: size + y, color: colors[symbol] });
   }));
-  return { name: "little garden", size: 16, palette: [...DEFAULT_PALETTE], selectedColor: "#e36b68", pixels };
+  return { name: "little garden", size, palette: [...DEFAULT_PALETTE], selectedColor: "#e36b68", pixels };
 }
 
 function normalizeModel(data) {
   const size = [16, 24, 32].includes(Number(data.size)) ? Number(data.size) : 16;
+  const width = size * 4;
+  const height = size * 3;
   const seen = new Set();
   const pixels = Array.isArray(data.pixels) ? data.pixels.filter(pixel => {
-    if (!Number.isInteger(pixel.x) || !Number.isInteger(pixel.y) || pixel.x < 0 || pixel.y < 0 || pixel.x >= size || pixel.y >= size) return false;
-    if (!/^#[0-9a-fA-F]{6}$/.test(pixel.color || "")) return false;
+    if (!Number.isInteger(pixel.x) || !Number.isInteger(pixel.y) || pixel.x < 0 || pixel.y < 0 || pixel.x >= width || pixel.y >= height) return false;
+    if (!/^#[0-9a-fA-F]{6}$/.test(pixel.color || "") || !faceForCell(pixel.x, pixel.y, size)) return false;
     const key = `${pixel.x},${pixel.y}`;
     if (seen.has(key)) return false;
     seen.add(key);
     return true;
-  }).slice(0, size * size).map(pixel => ({ x: pixel.x, y: pixel.y, color: pixel.color.toLowerCase() })) : [];
+  }).slice(0, size * size * 6).map(pixel => ({ x: pixel.x, y: pixel.y, color: pixel.color.toLowerCase() })) : [];
   const palette = Array.isArray(data.palette) ? data.palette.filter(color => /^#[0-9a-fA-F]{6}$/.test(color)).slice(0, 32) : [];
   const selectedColor = /^#[0-9a-fA-F]{6}$/.test(data.selectedColor || "") ? data.selectedColor.toLowerCase() : DEFAULT_PALETTE[0];
   if (!palette.some(color => color.toLowerCase() === selectedColor)) palette.push(selectedColor);
   return { name: String(data.name || "untitled model").slice(0, 40), size, palette: palette.length ? palette : [...DEFAULT_PALETTE], selectedColor, pixels };
+}
+
+function faceForCell(x, y, size) {
+  const column = Math.floor(x / size);
+  const row = Math.floor(y / size);
+  return FACE_TILES.find(face => face.column === column && face.row === row) || null;
 }
 
 function cloneModel(model) {
@@ -122,8 +140,8 @@ function syncUI() {
   document.querySelector("#projectName").textContent = currentModel.name;
   if (document.activeElement !== modelNameInput) modelNameInput.value = currentModel.name;
   if (document.activeElement !== sizeSelect) sizeSelect.value = String(currentModel.size);
-  document.querySelector("#canvasDimensions").textContent = `${currentModel.size} × ${currentModel.size} PX`;
-  document.querySelector("#voxelCount").textContent = `${String(currentModel.pixels.length).padStart(3, "0")} CUBES`;
+  document.querySelector("#canvasDimensions").textContent = `${currentModel.size * 4} × ${currentModel.size * 3} UV PX`;
+  document.querySelector("#voxelCount").textContent = `${String(currentModel.pixels.length).padStart(3, "0")} PX`;
   document.querySelector("#usedColors").textContent = `${String(new Set(currentModel.pixels.map(pixel => pixel.color)).size).padStart(2, "0")} COLORS`;
   document.querySelector("#activeColorSwatch").style.background = currentModel.selectedColor;
   document.querySelector("#activeColorHex").textContent = currentModel.selectedColor.toUpperCase();
@@ -145,16 +163,28 @@ function persistModel() {
 
 function drawPixelCanvas() {
   const size = currentModel.size;
-  if (pixelCanvas.width !== size || pixelCanvas.height !== size) {
-    pixelCanvas.width = size;
-    pixelCanvas.height = size;
+  const width = size * 4;
+  const height = size * 3;
+  if (pixelCanvas.width !== width || pixelCanvas.height !== height) {
+    pixelCanvas.width = width;
+    pixelCanvas.height = height;
   }
-  pixelContext.clearRect(0, 0, size, size);
+  pixelContext.clearRect(0, 0, width, height);
+  for (const face of FACE_TILES) {
+    pixelContext.fillStyle = BASE_FACE_COLORS[face.name];
+    pixelContext.fillRect(face.column * size, face.row * size, size, size);
+  }
   for (const pixel of currentModel.pixels) {
     pixelContext.fillStyle = pixel.color;
     pixelContext.fillRect(pixel.x, pixel.y, 1, 1);
   }
-  document.querySelector("#pixelGridOverlay").style.setProperty("--grid-size", size);
+  const grid = document.querySelector("#pixelGridOverlay");
+  grid.style.setProperty("--grid-cols", width);
+  grid.style.setProperty("--grid-rows", height);
+  const islandOverlay = document.querySelector("#uvIslandsOverlay");
+  islandOverlay.innerHTML = FACE_TILES.map(face =>
+    `<div class="uv-face uv-face-${face.name}" style="left:${face.column * 25}%;top:${face.row * 100 / 3}%;width:25%;height:${100 / 3}%"><span>${face.name.toUpperCase()}</span></div>`,
+  ).join("");
 }
 
 function rebuildGrid() {
@@ -172,31 +202,55 @@ function rebuildGrid() {
   modelGroup.add(gridHelper);
 }
 
-function renderModel() {
-  for (const material of new Set(pixelsGroup.children.map(mesh => mesh.material))) material.dispose();
-  pixelsGroup.clear();
-  const materials = new Map();
-  const offset = (currentModel.size - 1) / 2;
-  for (const pixel of currentModel.pixels) {
-    if (!materials.has(pixel.color)) {
-      materials.set(pixel.color, new THREE.MeshStandardMaterial({ color: pixel.color, roughness: 0.82, metalness: 0, flatShading: true }));
+function makeUVGeometry(size) {
+  const geometry = new THREE.BoxGeometry(size, size, size);
+  const uv = geometry.attributes.uv;
+  FACE_TILES.forEach((face, faceIndex) => {
+    for (let vertex = faceIndex * 4; vertex < faceIndex * 4 + 4; vertex += 1) {
+      const sourceU = uv.getX(vertex);
+      const sourceV = uv.getY(vertex);
+      const u = (face.column + sourceU) / 4;
+      const v = 1 - (face.row + 1 - sourceV) / 3;
+      uv.setXY(vertex, u, v);
     }
-    const cube = new THREE.Mesh(unitGeometry, materials.get(pixel.color));
-    cube.position.set(pixel.x - offset, currentModel.size - 1 - pixel.y - offset, 0);
-    pixelsGroup.add(cube);
+  });
+  uv.needsUpdate = true;
+  return geometry;
+}
+
+function renderModel() {
+  if (modelMesh) {
+    modelGroup.remove(modelMesh);
+    modelMesh.geometry.dispose();
+    modelMesh.material.dispose();
+    modelMesh = null;
   }
+  if (uvTexture) {
+    uvTexture.dispose();
+    uvTexture = null;
+  }
+  drawPixelCanvas();
+  uvTexture = new THREE.CanvasTexture(pixelCanvas);
+  uvTexture.colorSpace = THREE.SRGBColorSpace;
+  uvTexture.magFilter = THREE.NearestFilter;
+  uvTexture.minFilter = THREE.NearestFilter;
+  uvTexture.generateMipmaps = false;
+  uvTexture.needsUpdate = true;
+  const material = new THREE.MeshStandardMaterial({ map: uvTexture, roughness: 0.88, metalness: 0, flatShading: true });
+  modelMesh = new THREE.Mesh(makeUVGeometry(currentModel.size), material);
+  modelGroup.add(modelMesh);
   rebuildGrid();
   syncUI();
 }
 
 function renderAll() {
-  drawPixelCanvas();
   renderModel();
 }
 
 function applyModel(next) {
   currentModel = normalizeModel(next);
-  renderAll();
+  renderModel();
+  resizeRenderer();
   persistModel();
 }
 
@@ -244,22 +298,23 @@ function animate() {
 
 function cellAt(event) {
   const rect = pixelCanvas.getBoundingClientRect();
-  const x = Math.floor((event.clientX - rect.left) / rect.width * currentModel.size);
-  const y = Math.floor((event.clientY - rect.top) / rect.height * currentModel.size);
-  return { x: Math.max(0, Math.min(currentModel.size - 1, x)), y: Math.max(0, Math.min(currentModel.size - 1, y)) };
+  const x = Math.floor((event.clientX - rect.left) / rect.width * pixelCanvas.width);
+  const y = Math.floor((event.clientY - rect.top) / rect.height * pixelCanvas.height);
+  return { x: Math.max(0, Math.min(pixelCanvas.width - 1, x)), y: Math.max(0, Math.min(pixelCanvas.height - 1, y)) };
 }
 
 function editCell(cell) {
+  if (!faceForCell(cell.x, cell.y, currentModel.size)) return false;
   const index = currentModel.pixels.findIndex(pixel => pixel.x === cell.x && pixel.y === cell.y);
   if (activeTool === "pick") {
-    if (index >= 0) {
-      currentModel.selectedColor = currentModel.pixels[index].color;
-      syncUI();
-      persistModel();
-    }
+    const face = faceForCell(cell.x, cell.y, currentModel.size);
+    if (!face) return false;
+    currentModel.selectedColor = index >= 0 ? currentModel.pixels[index].color : BASE_FACE_COLORS[face.name];
+    if (!currentModel.palette.some(color => color.toLowerCase() === currentModel.selectedColor)) currentModel.palette.push(currentModel.selectedColor);
+    syncUI();
+    persistModel();
     return false;
   }
-
   if (activeTool === "erase") {
     if (index < 0) return false;
     if (!strokeChanged) {
@@ -269,7 +324,6 @@ function editCell(cell) {
     currentModel.pixels.splice(index, 1);
     return true;
   }
-
   if (index >= 0 && currentModel.pixels[index].color === currentModel.selectedColor) return false;
   if (!strokeChanged) {
     remember();
@@ -290,7 +344,8 @@ function editSegment(from, to) {
   }
   if (changed) {
     drawPixelCanvas();
-    renderModel();
+    if (uvTexture) uvTexture.needsUpdate = true;
+    syncUI();
     persistModel();
   }
 }
@@ -348,9 +403,21 @@ modelNameInput.addEventListener("input", event => {
 
 sizeSelect.addEventListener("change", event => {
   remember();
+  const oldSize = currentModel.size;
   currentModel.size = Number(event.target.value);
-  currentModel.pixels = currentModel.pixels.filter(pixel => pixel.x < currentModel.size && pixel.y < currentModel.size);
-  renderAll();
+  currentModel.pixels = currentModel.pixels.filter(pixel => {
+    const face = faceForCell(pixel.x, pixel.y, oldSize);
+    if (!face) return false;
+    const localX = pixel.x - face.column * oldSize;
+    const localY = pixel.y - face.row * oldSize;
+    return localX < currentModel.size && localY < currentModel.size;
+  }).map(pixel => {
+    const oldFace = faceForCell(pixel.x, pixel.y, oldSize);
+    const localX = pixel.x - oldFace.column * oldSize;
+    const localY = pixel.y - oldFace.row * oldSize;
+    return { ...pixel, x: oldFace.column * currentModel.size + localX, y: oldFace.row * currentModel.size + localY };
+  });
+  renderModel();
   resizeRenderer();
   focusModel();
   persistModel();
@@ -402,8 +469,8 @@ document.querySelector("#zoomOutButton").addEventListener("click", () => {
 controls.addEventListener("change", updateZoomReadout);
 
 document.querySelector("#saveButton").addEventListener("click", () => {
-  downloadBlob(new Blob([JSON.stringify(currentModel, null, 2)], { type: "application/json" }), `${fileName(currentModel.name)}.json`);
-  showToast("Model saved as JSON");
+  downloadBlob(new Blob([JSON.stringify({ ...currentModel, uvLayout: "cube-cross-v1" }, null, 2)], { type: "application/json" }), `${fileName(currentModel.name)}.json`);
+  showToast("UV model saved as JSON");
 });
 document.querySelector("#importButton").addEventListener("click", () => document.querySelector("#fileInput").click());
 document.querySelector("#fileInput").addEventListener("change", async event => {
@@ -411,45 +478,37 @@ document.querySelector("#fileInput").addEventListener("change", async event => {
   if (!file) return;
   try {
     const parsed = JSON.parse(await file.text());
-    if (!Array.isArray(parsed.pixels)) throw new Error("Missing pixel data");
+    if (!Array.isArray(parsed.pixels)) throw new Error("Missing UV pixels");
     remember();
     applyModel(parsed);
     focusModel();
-    showToast("Pixel model imported");
+    showToast("UV texture imported");
   } catch {
-    showToast("Could not read that model file");
+    showToast("Could not read that UV model");
   } finally {
     event.target.value = "";
   }
 });
 document.querySelector("#exportButton").addEventListener("click", () => {
-  const scale = 32;
-  const image = document.createElement("canvas");
-  image.width = currentModel.size * scale;
-  image.height = currentModel.size * scale;
-  const context = image.getContext("2d");
-  for (const pixel of currentModel.pixels) {
-    context.fillStyle = pixel.color;
-    context.fillRect(pixel.x * scale, pixel.y * scale, scale, scale);
-  }
-  image.toBlob(blob => {
+  drawPixelCanvas();
+  pixelCanvas.toBlob(blob => {
     if (!blob) return showToast("PNG export failed");
-    downloadBlob(blob, `${fileName(currentModel.name)}.png`);
-    showToast("Pixel art exported as PNG");
+    downloadBlob(blob, `${fileName(currentModel.name)}-uv.png`);
+    showToast("UV atlas exported as PNG");
   }, "image/png");
 });
 
 document.querySelector("#newProjectButton").addEventListener("click", () => {
   remember();
   currentModel = { name: "untitled model", size: 16, palette: [...DEFAULT_PALETTE], selectedColor: DEFAULT_PALETTE[0], pixels: [] };
-  renderAll();
+  renderModel();
   focusModel();
   persistModel();
-  showToast("Blank pixel canvas ready");
+  showToast("Blank UV texture ready");
 });
 
 function fileName(name) {
-  return name.trim().toLowerCase().replace(/[^a-z0-9-_]+/g, "-").replace(/^-|-$/g, "") || "pixel-model";
+  return name.trim().toLowerCase().replace(/[^a-z0-9-_]+/g, "-").replace(/^-|-$/g, "") || "uv-model";
 }
 
 function downloadBlob(blob, name) {
@@ -477,9 +536,7 @@ window.addEventListener("keydown", event => {
 });
 
 window.addEventListener("resize", resizeRenderer);
-new ResizeObserver(() => {
-  resizeRenderer();
-}).observe(viewport);
+new ResizeObserver(resizeRenderer).observe(viewport);
 
 try {
   const stored = localStorage.getItem(STORAGE_KEY);
