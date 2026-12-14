@@ -1,27 +1,29 @@
-# BLOCKY — Pixel Atelier
+# BLOCKY — Pixel Model Studio
 
-A tiny, browser based voxel model editor with an isometric pixel atelier interface.
+Draw pixel art on the 2D canvas and see every painted pixel become a cube in the live 3D preview.
 
-## Open locally
+## Run locally
 
-Open `index.html` from a local static server. For example:
+Serve this folder with any static web server, then open its URL. For example:
 
 ```bash
 python -m http.server 8000
 ```
 
-Then visit `http://localhost:8000`. Three.js is loaded from jsDelivr.
+The preview loads Three.js from jsDelivr, so an internet connection is required.
 
-## Starter features
+## Controls
 
-- Draw, erase, and pick voxel colors in a 3D scene
-- Orbit, pan, zoom, switch camera views, and toggle the grid
-- Add layers, select the active layer, and toggle layer visibility
-- Undo and redo edits
-- Import and export model JSON; export a PNG preview
-- Keep a local browser save with `localStorage`
-- Resize the model grid to 16, 24, or 32 units
+- Pencil: click or drag across the 2D canvas
+- Eraser: remove pixels
+- Color picker: select a color already on the canvas
+- Right-drag in the 3D view to orbit; scroll to zoom
+- Undo and redo with the buttons or Ctrl+Z / Ctrl+Y
+- Save or import model JSON; export transparent pixel art as PNG
+- Change the canvas size to 16×16, 24×24, or 32×32
 
-## Deploy with GitHub Pages
+Projects are saved in the browser's local storage.
 
-This is a static site, so it does not need a build step. In the repository settings, open **Pages**, choose **Deploy from a branch**, select `main` and `/ (root)`, then save. GitHub will publish the editor at `https://<owner>.github.io/<repository>/`.
+## GitHub Pages
+
+The project is a static site. Select the `main` branch and `/ (root)` in the repository's Pages settings.

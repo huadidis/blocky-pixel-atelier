@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#101319" />
-    <meta name="description" content="A tiny pixel atelier for building voxel models." />
-    <title>BLOCKY — Pixel Atelier</title>
+    <meta name="description" content="Draw pixel art and preview it as a voxel model." />
+    <title>BLOCKY — Pixel Model Studio</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -20,26 +20,26 @@
         <a class="brand" href="#" aria-label="Blocky home">
           <span class="brand-mark"><i></i><i></i><i></i><i></i></span>
           <span>BLOCKY<span class="brand-dot">.</span></span>
-          <span class="brand-caption">PIXEL ATELIER</span>
+          <span class="brand-caption">PIXEL MODEL STUDIO</span>
         </a>
         <div class="project-name"><span class="status-dot"></span><span id="projectName">little garden</span><span class="saved-label">SAVED LOCALLY</span></div>
         <div class="header-actions">
           <button class="button button-quiet" id="newProjectButton" title="New project"><span class="plus-icon">＋</span> New</button>
           <button class="button button-quiet" id="importButton" title="Import a .json model">↥ <span>Import</span></button>
-          <button class="button button-quiet" id="saveButton" title="Save model as JSON">↧ <span>Save</span></button>
-          <button class="button button-primary" id="exportButton" title="Export a PNG image">Export PNG <span class="export-arrow">↗</span></button>
+          <button class="button button-quiet" id="saveButton" title="Save model as JSON">↧ <span>Save JSON</span></button>
+          <button class="button button-primary" id="exportButton" title="Export pixel art as a PNG image">Export PNG <span class="export-arrow">↗</span></button>
           <input id="fileInput" type="file" accept="application/json,.json" hidden />
         </div>
       </header>
 
       <div class="workspace">
-        <aside class="tool-rail" aria-label="Drawing tools">
+        <aside class="tool-rail" aria-label="Pixel drawing tools">
           <div class="tool-group">
             <span class="rail-caption">TOOLS</span>
-            <button class="tool-button is-active" data-tool="draw" title="Draw voxel (B)" aria-label="Draw voxel">
+            <button class="tool-button is-active" data-tool="draw" title="Pencil (B)" aria-label="Pencil">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m14.4 5.6 4 4M3 21l4.7-1 11.7-11.7a2.8 2.8 0 0 0-4-4L3.7 15.9 3 21Z"/><path d="m12.6 7.4 4 4M5.4 14.2l4.1 4.1"/></svg>
             </button>
-            <button class="tool-button" data-tool="erase" title="Erase voxel (E)" aria-label="Erase voxel">
+            <button class="tool-button" data-tool="erase" title="Eraser (E)" aria-label="Eraser">
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 14 9-9a2 2 0 0 1 2.8 0l4.2 4.2a2 2 0 0 1 0 2.8l-8 8H7l-3-3a2.1 2.1 0 0 1 0-3Z"/><path d="m8 12 6 6m-1 2h8"/></svg>
             </button>
             <button class="tool-button" data-tool="pick" title="Pick color (I)" aria-label="Pick color">
@@ -47,58 +47,63 @@
             </button>
           </div>
           <div class="rail-divider"></div>
-          <div class="tool-group camera-group">
-            <span class="rail-caption">VIEW</span>
-            <button class="tool-button" data-camera="front" title="Front view" aria-label="Front view"><span class="camera-glyph">▣</span></button>
-            <button class="tool-button" data-camera="top" title="Top view" aria-label="Top view"><span class="camera-glyph">□</span></button>
-            <button class="tool-button" data-camera="iso" title="Reset isometric view" aria-label="Isometric view"><span class="camera-glyph">◇</span></button>
-          </div>
-          <div class="rail-bottom"><span class="kbd-hint">B</span><span class="rail-caption">DRAW</span></div>
+          <div class="rail-tip"><span>DRAW</span><kbd>B</kbd></div>
+          <div class="rail-tip"><span>ERASE</span><kbd>E</kbd></div>
+          <div class="rail-tip"><span>PICK</span><kbd>I</kbd></div>
         </aside>
 
-        <section class="stage-column" aria-label="3D model workspace">
+        <section class="stage-column" aria-label="Pixel canvas and 3D model preview">
           <div class="stage-topline">
-            <div class="breadcrumb"><span>WORKSPACE</span><span class="breadcrumb-slash">/</span><strong>MODEL VIEW</strong></div>
-            <div class="stage-top-actions"><button class="icon-button" id="undoButton" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button><button class="icon-button" id="redoButton" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button><span class="action-divider"></span><button class="icon-button" id="gridButton" title="Toggle grid" aria-label="Toggle grid">▦</button><button class="icon-button" id="focusButton" title="Focus model (F)" aria-label="Focus model">⌗</button></div>
-          </div>
-          <div class="viewport-wrap">
-            <div id="viewport" class="viewport" role="application" aria-label="Voxel model editor. Drag to orbit, scroll to zoom, click a face to place a voxel.">
-              <div class="viewport-vignette"></div>
-              <div class="viewport-label"><span class="viewport-label-dot"></span> PERSPECTIVE <span class="viewport-label-sep">·</span> ORTHOGRAPHIC</div>
-              <div class="axis-widget" aria-hidden="true"><span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span><i class="axis-line axis-line-x"></i><i class="axis-line axis-line-y"></i><i class="axis-line axis-line-z"></i><b></b></div>
-              <div class="view-cube" title="Drag canvas to orbit">
-                <span class="cube-face cube-front">FRONT</span><span class="cube-face cube-top">TOP</span><span class="cube-face cube-side">SIDE</span>
-              </div>
-              <div class="viewport-hint" id="viewportHint"><span class="mouse-hint">↖</span> Right-drag to orbit <span>·</span> Click to place <span>·</span> Scroll to zoom</div>
+            <div class="breadcrumb"><span>WORKSPACE</span><span class="breadcrumb-slash">/</span><strong>PIXEL → 3D</strong></div>
+            <div class="stage-top-actions">
+              <button class="icon-button" id="undoButton" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
+              <button class="icon-button" id="redoButton" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
+              <span class="action-divider"></span>
+              <button class="icon-button is-on" id="gridButton" title="Toggle pixel grid" aria-label="Toggle pixel grid">▦</button>
+              <button class="icon-button" id="focusButton" title="Fit 3D model" aria-label="Fit 3D model">⌗</button>
             </div>
-            <div class="view-controls"><button id="zoomOutButton" aria-label="Zoom out">−</button><span id="zoomLevel">100%</span><button id="zoomInButton" aria-label="Zoom in">＋</button><span class="view-controls-divider"></span><button id="perspectiveButton" class="projection-button" title="Toggle projection">ORTHO <span>⌄</span></button></div>
-            <div class="canvas-stats"><span id="voxelCount">000 VOXELS</span><span class="stats-sep">·</span><span id="modelSize">16 × 16 × 16</span></div>
           </div>
-          <footer class="stage-footer"><span><kbd>B</kbd> Draw</span><span><kbd>E</kbd> Erase</span><span><kbd>I</kbd> Pick</span><span><kbd>Ctrl</kbd> + <kbd>Z</kbd> Undo</span><span class="footer-status"><span class="status-dot"></span> ALL CHANGES SAVED</span></footer>
+
+          <div class="dual-view">
+            <section class="canvas-panel" aria-label="2D pixel canvas">
+              <div class="panel-titlebar"><div><span class="panel-kicker">01 / DRAW</span><h2>Pixel canvas</h2></div><span id="canvasDimensions" class="dimension-tag">16 × 16 PX</span></div>
+              <div class="pixel-canvas-area">
+                <div class="pixel-wrap" id="pixelWrap"><canvas id="pixelCanvas" width="16" height="16" aria-label="Pixel art drawing canvas"></canvas><div class="pixel-grid-overlay" id="pixelGridOverlay"></div></div>
+              </div>
+              <div class="canvas-footer"><span><i class="legend-dot color-legend"></i> DRAWING</span><span>CLICK + DRAG TO DRAW</span><span id="usedColors">04 COLORS</span></div>
+            </section>
+
+            <section class="preview-panel" aria-label="Live 3D voxel preview">
+              <div class="panel-titlebar"><div><span class="panel-kicker">02 / PREVIEW</span><h2>3D model</h2></div><div class="preview-badge"><span class="live-dot"></span> LIVE</div></div>
+              <div id="viewport" class="viewport" role="application" aria-label="Live 3D voxel model. Right-drag to orbit, scroll to zoom.">
+                <div class="viewport-label"><span class="viewport-label-dot"></span> VOXEL PREVIEW <span class="viewport-label-sep">·</span> ORTHOGRAPHIC</div>
+                <div class="axis-widget" aria-hidden="true"><span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span><i class="axis-line axis-line-x"></i><i class="axis-line axis-line-y"></i><i class="axis-line axis-line-z"></i><b></b></div>
+                <div class="view-controls"><button id="zoomOutButton" aria-label="Zoom out">−</button><span id="zoomLevel">100%</span><button id="zoomInButton" aria-label="Zoom in">＋</button><span class="view-controls-divider"></span><button id="cameraButton" class="projection-button" title="Reset isometric camera">ISO <span>↗</span></button></div>
+              </div>
+              <div class="preview-footer"><span>EXTRUDED PIXELS</span><span class="stats-sep">·</span><span id="voxelCount">000 CUBES</span><span class="preview-instruction">RIGHT-DRAG TO ROTATE</span></div>
+            </section>
+          </div>
+
+          <footer class="stage-footer"><span><kbd>B</kbd> Pencil</span><span><kbd>E</kbd> Eraser</span><span><kbd>I</kbd> Pick color</span><span><kbd>Ctrl</kbd> + <kbd>Z</kbd> Undo</span><span class="footer-status"><span class="status-dot"></span> AUTO-SAVED</span></footer>
         </section>
 
-        <aside class="inspector" aria-label="Model settings">
+        <aside class="inspector" aria-label="Model settings and colors">
           <section class="panel-section model-section">
-            <div class="section-heading"><div><span class="panel-kicker">YOUR CANVAS</span><h2>Model</h2></div><button class="more-button" title="Model options">···</button></div>
+            <div class="section-heading"><div><span class="panel-kicker">YOUR ARTWORK</span><h2>Model</h2></div><span class="model-icon">▦</span></div>
             <label class="field-label" for="modelNameInput">NAME</label>
             <input id="modelNameInput" class="text-input" value="little garden" maxlength="40" />
-            <div class="field-row"><label class="field-label" for="gridSizeSelect">GRID SIZE</label><span class="field-unit">UNITS</span></div>
-            <div class="select-wrap"><select id="gridSizeSelect" class="text-input select-input"><option value="16">16 × 16 × 16</option><option value="24">24 × 24 × 24</option><option value="32">32 × 32 × 32</option></select><span class="select-chevron">⌄</span></div>
+            <div class="field-row"><label class="field-label" for="gridSizeSelect">CANVAS SIZE</label><span class="field-unit">PIXELS</span></div>
+            <div class="select-wrap"><select id="gridSizeSelect" class="text-input select-input"><option value="16">16 × 16</option><option value="24">24 × 24</option><option value="32">32 × 32</option></select><span class="select-chevron">⌄</span></div>
           </section>
 
           <section class="panel-section palette-section">
-            <div class="section-heading compact-heading"><div><span class="panel-kicker">COLOR PICKER</span><h2>Palette</h2></div><button class="add-color-button" id="addColorButton" title="Add a custom color">＋</button><input id="colorInput" type="color" value="#f2a65a" hidden /></div>
-            <div class="active-color-row"><button id="activeColorSwatch" class="active-color-swatch" aria-label="Choose active color"></button><div class="active-color-info"><span>ACTIVE COLOR</span><strong id="activeColorHex">#F2A65A</strong></div><button id="colorPickerButton" class="eyedrop-button" title="Choose a custom color">◉</button></div>
+            <div class="section-heading compact-heading"><div><span class="panel-kicker">COLOR PICKER</span><h2>Palette</h2></div><button class="add-color-button" id="addColorButton" title="Add a custom color">＋</button><input id="colorInput" type="color" value="#e36b68" hidden /></div>
+            <div class="active-color-row"><button id="activeColorSwatch" class="active-color-swatch" aria-label="Choose active color"></button><div class="active-color-info"><span>ACTIVE COLOR</span><strong id="activeColorHex">#E36B68</strong></div><button id="colorPickerButton" class="eyedrop-button" title="Choose a custom color">◉</button></div>
             <div class="swatch-grid" id="swatchGrid" aria-label="Color palette"></div>
           </section>
 
-          <section class="panel-section layers-section">
-            <div class="section-heading compact-heading"><div><span class="panel-kicker">SCENE CONTENTS</span><h2>Layers <span class="layer-count" id="layerCount">02</span></h2></div><button class="add-layer-button" id="addLayerButton" title="Add a layer">＋</button></div>
-            <div class="layer-list" id="layerList"></div>
-          </section>
-
-          <section class="panel-section help-section"><div class="help-icon">✳</div><div><strong>A little tip</strong><p>Click any face to build outward. Orbit with the right mouse button.</p></div></section>
-          <div class="inspector-footer"><span>BLOCKY</span><span>BUILD 001</span><span class="footer-pixel">▚</span></div>
+          <section class="pixel-info-card"><span class="info-icon">✳</span><div><strong>Pixel to voxel</strong><p>Every colored square becomes a cube in the live 3D preview.</p></div></section>
+          <div class="inspector-footer"><span>BLOCKY</span><span>PIXEL MODEL STUDIO</span><span class="footer-pixel">▚</span></div>
         </aside>
       </div>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>
