@@ -68,7 +68,12 @@ kbd { padding: 2px 4px; border: 1px solid #393b43; border-radius: 3px; color: #b
 .panel-titlebar h2,.section-heading h2 { margin: 4px 0 0; color: #ebeae5; font-size: 15px; line-height: 1.1; font-weight: 600; }
 .dimension-tag { padding: 5px 7px; border: 1px solid #343740; border-radius: 3px; color: #aaaab1; font: 8px var(--mono); letter-spacing: .04em; }
 .pixel-canvas-area { min-height: 0; flex: 1; padding: 22px; display: grid; place-items: center; overflow: hidden; background: radial-gradient(ellipse at center,#202228 0,#191b20 69%); }
-.pixel-wrap { position: relative; width: min(100%,68vh); max-width: 480px; aspect-ratio: 4/3; overflow: hidden; background-color: #2a2c33; background-image: linear-gradient(45deg,#363941 25%,transparent 25%),linear-gradient(-45deg,#363941 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#363941 75%),linear-gradient(-45deg,transparent 75%,#363941 75%); background-size: 20px 20px; background-position: 0 0,0 10px,10px -10px,-10px 0; box-shadow: 0 14px 42px #0006,0 0 0 1px #62646b66; }
+.pixel-wrap { position: relative; width: min(100%,68vh); max-width: 480px; aspect-ratio: 1; overflow: hidden; background-color: #2a2c33; background-image: linear-gradient(45deg,#363941 25%,transparent 25%),linear-gradient(-45deg,#363941 25%,transparent 25%),linear-gradient(45deg,transparent 75%,#363941 75%),linear-gradient(-45deg,transparent 75%,#363941 75%); background-size: 20px 20px; background-position: 0 0,0 10px,10px -10px,-10px 0; box-shadow: 0 14px 42px #0006,0 0 0 1px #62646b66; }
+.view-tabs { height: 37px; flex: 0 0 37px; padding: 0 14px; display: grid; grid-template-columns: repeat(4,1fr); gap: 5px; border-bottom: 1px solid #2a2c34; background: #191b20; }
+.view-tabs button { position: relative; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #7d8089; font: 8px var(--mono); letter-spacing: .06em; cursor: pointer; }
+.view-tabs button:hover { color: #e1e0da; }
+.view-tabs button.is-active { border-bottom-color: var(--accent); color: var(--accent); }
+.view-tabs button[data-filled="true"]::after { position: absolute; top: 7px; right: 8px; width: 4px; height: 4px; border-radius: 50%; background: #99c875; content: ""; }
 .pixel-wrap canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; touch-action: none; cursor: crosshair; }
 .pixel-grid-overlay { position: absolute; inset: 0; background-image: linear-gradient(to right,#13151a48 1px,transparent 1px),linear-gradient(to bottom,#13151a48 1px,transparent 1px); background-size: calc(100% / var(--grid-cols)) calc(100% / var(--grid-rows)); pointer-events: none; }
 .pixel-grid-overlay.is-hidden { opacity: 0; }

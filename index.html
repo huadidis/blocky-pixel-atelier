@@ -4,8 +4,8 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <meta name="theme-color" content="#101319" />
-    <meta name="description" content="Paint a UV texture and preview it on a 3D model." />
-    <title>BLOCKY — UV Pixel Studio</title>
+    <meta name="description" content="Draw four pixel views and generate a live voxel model." />
+    <title>BLOCKY — Pixel Model Studio</title>
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link href="https://fonts.googleapis.com/css2?family=DM+Mono:wght@400;500&family=Space+Grotesk:wght@400;500;600;700&display=swap" rel="stylesheet" />
@@ -20,7 +20,7 @@
         <a class="brand" href="#" aria-label="Blocky home">
           <span class="brand-mark"><i></i><i></i><i></i><i></i></span>
           <span>BLOCKY<span class="brand-dot">.</span></span>
-          <span class="brand-caption">UV PIXEL STUDIO</span>
+          <span class="brand-caption">PIXEL MODEL STUDIO</span>
         </a>
         <div class="project-name"><span class="status-dot"></span><span id="projectName">little garden</span><span class="saved-label">SAVED LOCALLY</span></div>
         <div class="header-actions">
@@ -54,7 +54,7 @@
 
         <section class="stage-column" aria-label="Pixel canvas and 3D model preview">
           <div class="stage-topline">
-            <div class="breadcrumb"><span>WORKSPACE</span><span class="breadcrumb-slash">/</span><strong>UV TEXTURE → 3D</strong></div>
+            <div class="breadcrumb"><span>WORKSPACE</span><span class="breadcrumb-slash">/</span><strong>4 VIEWS → 3D MODEL</strong></div>
             <div class="stage-top-actions">
               <button class="icon-button" id="undoButton" title="Undo (Ctrl+Z)" aria-label="Undo">↶</button>
               <button class="icon-button" id="redoButton" title="Redo (Ctrl+Y)" aria-label="Redo">↷</button>
@@ -66,21 +66,22 @@
 
           <div class="dual-view">
             <section class="canvas-panel" aria-label="2D pixel canvas">
-              <div class="panel-titlebar"><div><span class="panel-kicker">01 / UV EDITOR</span><h2>UV texture</h2></div><span id="canvasDimensions" class="dimension-tag">64 × 48 UV PX</span></div>
+              <div class="panel-titlebar"><div><span class="panel-kicker">01 / DRAW VIEWS</span><h2 id="canvasViewTitle">Front view</h2></div><span id="canvasDimensions" class="dimension-tag">16 × 16 PX</span></div>
+              <div class="view-tabs" id="viewTabs" role="tablist" aria-label="Drawing directions"><button class="is-active" data-view="front" role="tab" aria-selected="true">FRONT</button><button data-view="back" role="tab" aria-selected="false">BACK</button><button data-view="left" role="tab" aria-selected="false">LEFT</button><button data-view="right" role="tab" aria-selected="false">RIGHT</button></div>
               <div class="pixel-canvas-area">
-                <div class="pixel-wrap" id="pixelWrap"><canvas id="pixelCanvas" width="64" height="48" aria-label="Cube UV texture drawing canvas"></canvas><div class="pixel-grid-overlay" id="pixelGridOverlay"></div><div class="uv-islands-overlay" id="uvIslandsOverlay" aria-hidden="true"></div></div>
+                <div class="pixel-wrap" id="pixelWrap"><canvas id="pixelCanvas" width="16" height="16" aria-label="Four-view pixel drawing canvas"></canvas><div class="pixel-grid-overlay" id="pixelGridOverlay"></div></div>
               </div>
-              <div class="canvas-footer"><span><i class="legend-dot color-legend"></i> UV ISLANDS</span><span>CLICK + DRAG TO PAINT</span><span id="usedColors">04 COLORS</span></div>
+              <div class="canvas-footer"><span><i class="legend-dot color-legend"></i> FRONT VIEW</span><span>DRAW THE SILHOUETTE</span><span id="viewFillCount">000 / 256 PX</span></div>
             </section>
 
             <section class="preview-panel" aria-label="Live 3D voxel preview">
-              <div class="panel-titlebar"><div><span class="panel-kicker">02 / PREVIEW</span><h2>3D model</h2></div><div class="preview-badge"><span class="live-dot"></span> LIVE</div></div>
+              <div class="panel-titlebar"><div><span class="panel-kicker">02 / GENERATED VOLUME</span><h2>3D model</h2></div><div class="preview-badge"><span class="live-dot"></span> LIVE BUILD</div></div>
               <div id="viewport" class="viewport" role="application" aria-label="Live 3D voxel model. Right-drag to orbit, scroll to zoom.">
-                <div class="viewport-label"><span class="viewport-label-dot"></span> VOXEL PREVIEW <span class="viewport-label-sep">·</span> ORTHOGRAPHIC</div>
+              <div class="viewport-label"><span class="viewport-label-dot"></span> VOXEL MODEL <span class="viewport-label-sep">·</span> ORTHOGRAPHIC</div>
                 <div class="axis-widget" aria-hidden="true"><span class="axis-x">X</span><span class="axis-y">Y</span><span class="axis-z">Z</span><i class="axis-line axis-line-x"></i><i class="axis-line axis-line-y"></i><i class="axis-line axis-line-z"></i><b></b></div>
                 <div class="view-controls"><button id="zoomOutButton" aria-label="Zoom out">−</button><span id="zoomLevel">100%</span><button id="zoomInButton" aria-label="Zoom in">＋</button><span class="view-controls-divider"></span><button id="cameraButton" class="projection-button" title="Reset isometric camera">ISO <span>↗</span></button></div>
               </div>
-              <div class="preview-footer"><span>LIVE UV TEXTURE</span><span class="stats-sep">·</span><span id="voxelCount">000 PX</span><span class="preview-instruction">RIGHT-DRAG TO ROTATE</span></div>
+              <div class="preview-footer"><span>VIEW INTERSECTION</span><span class="stats-sep">·</span><span id="voxelCount">000 VOXELS</span><span class="preview-instruction">RIGHT-DRAG TO ROTATE</span></div>
             </section>
           </div>
 
@@ -89,10 +90,10 @@
 
         <aside class="inspector" aria-label="Model settings and colors">
           <section class="panel-section model-section">
-            <div class="section-heading"><div><span class="panel-kicker">UV TEXTURE</span><h2>Model</h2></div><span class="model-icon">▦</span></div>
+            <div class="section-heading"><div><span class="panel-kicker">GENERATED OBJECT</span><h2>Model</h2></div><span class="model-icon">▦</span></div>
             <label class="field-label" for="modelNameInput">NAME</label>
             <input id="modelNameInput" class="text-input" value="little garden" maxlength="40" />
-            <div class="field-row"><label class="field-label" for="gridSizeSelect">FACE SIZE</label><span class="field-unit">PX / SIDE</span></div>
+            <div class="field-row"><label class="field-label" for="gridSizeSelect">MODEL RESOLUTION</label><span class="field-unit">VOXELS</span></div>
             <div class="select-wrap"><select id="gridSizeSelect" class="text-input select-input"><option value="16">16 × 16</option><option value="24">24 × 24</option><option value="32">32 × 32</option></select><span class="select-chevron">⌄</span></div>
           </section>
 
@@ -102,8 +103,8 @@
             <div class="swatch-grid" id="swatchGrid" aria-label="Color palette"></div>
           </section>
 
-          <section class="pixel-info-card"><span class="info-icon">✳</span><div><strong>UV to model</strong><p>Paint the six square faces here and see the texture update on the cube.</p></div></section>
-          <div class="inspector-footer"><span>BLOCKY</span><span>UV PIXEL STUDIO</span><span class="footer-pixel">▚</span></div>
+          <section class="pixel-info-card"><span class="info-icon">✳</span><div><strong>Draw views, build volume</strong><p>Matching pixels across four directions become solid 3D voxels.</p></div></section>
+          <div class="inspector-footer"><span>BLOCKY</span><span>PIXEL MODEL STUDIO</span><span class="footer-pixel">▚</span></div>
         </aside>
       </div>
       <div id="toast" class="toast" role="status" aria-live="polite"></div>

@@ -1,27 +1,27 @@
 import * as THREE from "three";
 import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
+const DIRECTIONS = ["front", "back", "left", "right"];
 const DEFAULT_PALETTE = ["#f2a65a", "#e36b68", "#d986b6", "#be9ae0", "#8ca8f4", "#78c9cf", "#8fcf91", "#d1da78", "#f2d588", "#efe9d8", "#78808e", "#4c515e", "#8c5848", "#bd755e", "#6f8f64", "#d14e63"];
-const BASE_FACE_COLORS = { right: "#4c515e", left: "#41464f", top: "#626960", bottom: "#343841", front: "#353b45", back: "#454a55" };
-const FACE_TILES = [
-  { name: "right", column: 2, row: 1 },
-  { name: "left", column: 0, row: 1 },
-  { name: "top", column: 1, row: 0 },
-  { name: "bottom", column: 1, row: 2 },
-  { name: "front", column: 1, row: 1 },
-  { name: "back", column: 3, row: 1 },
-];
-const STORAGE_KEY = "blocky-uv-model-v1";
+const STORAGE_KEY = "blocky-four-view-model-v1";
 const MAX_HISTORY = 40;
+const FACE_DEFS = [
+  { direction: "front", delta: [0, 0, 1], normal: [0, 0, 1], u: [1, 0, 0], v: [0, 1, 0] },
+  { direction: "back", delta: [0, 0, -1], normal: [0, 0, -1], u: [-1, 0, 0], v: [0, 1, 0] },
+  { direction: "left", delta: [-1, 0, 0], normal: [-1, 0, 0], u: [0, 0, 1], v: [0, 1, 0] },
+  { direction: "right", delta: [1, 0, 0], normal: [1, 0, 0], u: [0, 0, -1], v: [0, 1, 0] },
+  { direction: "top", delta: [0, -1, 0], normal: [0, 1, 0], u: [1, 0, 0], v: [0, 0, -1] },
+  { direction: "bottom", delta: [0, 1, 0], normal: [0, -1, 0], u: [1, 0, 0], v: [0, 0, 1] },
+];
 
 const viewport = document.querySelector("#viewport");
 const pixelCanvas = document.querySelector("#pixelCanvas");
 const pixelContext = pixelCanvas.getContext("2d");
 const sizeSelect = document.querySelector("#gridSizeSelect");
 const modelNameInput = document.querySelector("#modelNameInput");
-
 const scene = new THREE.Scene();
 scene.background = new THREE.Color("#202229");
+
 const renderer = new THREE.WebGLRenderer({ antialias: false, alpha: false, preserveDrawingBuffer: true });
 renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
 renderer.outputColorSpace = THREE.SRGBColorSpace;
@@ -30,7 +30,7 @@ renderer.domElement.addEventListener("contextmenu", event => event.preventDefaul
 viewport.prepend(renderer.domElement);
 
 let camera = new THREE.OrthographicCamera(-12, 12, 12, -12, 0.1, 500);
-camera.position.set(25, 20, 28);
+camera.position.set(30, 24, 36);
 const controls = new OrbitControls(camera, renderer.domElement);
 controls.enableDamping = true;
 controls.dampingFactor = 0.08;
@@ -53,12 +53,11 @@ scene.add(fillLight);
 const modelGroup = new THREE.Group();
 scene.add(modelGroup);
 let modelMesh = null;
-let uvTexture = null;
 let gridHelper = null;
-const unitGeometry = new THREE.BoxGeometry(1, 1, 1);
-
-let activeTool = "draw";
+let gridSize = 0;
+let currentView = "front";
 let currentModel = makeStarterModel();
+let activeTool = "draw";
 let undoStack = [];
 let redoStack = [];
 let painting = false;
@@ -67,57 +66,95 @@ let previousCell = null;
 let toastTimer;
 let gridVisible = true;
 
+function emptyViews(size) {
+  return Object.fromEntries(DIRECTIONS.map(direction => [direction, Array(size * size).fill(null)]));
+}
+
 function makeStarterModel() {
   const size = 16;
-  const rows = [
-    "................",
-    "......PPP.......",
-    ".....PPPPP......",
-    "....PPYYYPP.....",
-    "....PPYYYPP.....",
-    ".....PPPPP......",
-    "......PPP.......",
-    ".......G........",
-    ".......G........",
-    "...GG.GG........",
-    "....GGGG........",
-    "......G.........",
-    "......G.........",
-    ".....BBBBB......",
-    ".....BBBBB......",
-    ".....BBBBB......",
+  const voxels = new Map();
+  const addBox = (x0, x1, y0, y1, z0, z1, color) => {
+    for (let y = y0; y <= y1; y += 1) for (let z = z0; z <= z1; z += 1) for (let x = x0; x <= x1; x += 1) {
+      voxels.set(`${x},${y},${z}`, color);
+    }
+  };
+
+  addBox(5, 10, 12, 15, 5, 10, "#bd755e");
+  addBox(6, 9, 12, 12, 6, 9, "#8c5848");
+  addBox(7, 8, 6, 12, 7, 8, "#8fcf91");
+  addBox(4, 6, 8, 9, 7, 8, "#8fcf91");
+  addBox(9, 11, 7, 8, 7, 8, "#8fcf91");
+
+  const flowerRows = [
+    ".......PP.......",
+    "......PPPP......",
+    ".....PPYYPP.....",
+    ".....PPYYPP.....",
+    "......PPPP......",
+    ".......PP.......",
   ];
-  const colors = { P: "#e36b68", Y: "#f2d588", G: "#8fcf91", B: "#bd755e" };
-  const pixels = [];
-  rows.forEach((row, y) => [...row].forEach((symbol, x) => {
-    if (colors[symbol]) pixels.push({ x: size + x, y: size + y, color: colors[symbol] });
+  const flowerColors = { P: "#e36b68", Y: "#f2d588" };
+  flowerRows.forEach((row, rowIndex) => [...row].forEach((symbol, x) => {
+    if (flowerColors[symbol]) {
+      const y = rowIndex + 2;
+      for (let z = 7; z <= 8; z += 1) voxels.set(`${x},${y},${z}`, flowerColors[symbol]);
+    }
   }));
-  return { name: "little garden", size, palette: [...DEFAULT_PALETTE], selectedColor: "#e36b68", pixels };
+
+  const views = emptyViews(size);
+  for (let y = 0; y < size; y += 1) {
+    for (let x = 0; x < size; x += 1) {
+      for (let z = size - 1; z >= 0; z -= 1) {
+        const color = voxels.get(`${x},${y},${z}`);
+        if (color) {
+          views.front[y * size + x] = color;
+          break;
+        }
+      }
+      for (let z = 0; z < size; z += 1) {
+        const color = voxels.get(`${x},${y},${z}`);
+        if (color) {
+          views.back[y * size + size - 1 - x] = color;
+          break;
+        }
+      }
+    }
+  }
+  for (let y = 0; y < size; y += 1) {
+    for (let z = 0; z < size; z += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const color = voxels.get(`${x},${y},${z}`);
+        if (color) {
+          views.left[y * size + z] = color;
+          break;
+        }
+      }
+      for (let x = size - 1; x >= 0; x -= 1) {
+        const color = voxels.get(`${x},${y},${z}`);
+        if (color) {
+          views.right[y * size + size - 1 - z] = color;
+          break;
+        }
+      }
+    }
+  }
+  return { name: "little garden", size, palette: [...DEFAULT_PALETTE], selectedColor: "#e36b68", views };
 }
 
 function normalizeModel(data) {
   const size = [16, 24, 32].includes(Number(data.size)) ? Number(data.size) : 16;
-  const width = size * 4;
-  const height = size * 3;
-  const seen = new Set();
-  const pixels = Array.isArray(data.pixels) ? data.pixels.filter(pixel => {
-    if (!Number.isInteger(pixel.x) || !Number.isInteger(pixel.y) || pixel.x < 0 || pixel.y < 0 || pixel.x >= width || pixel.y >= height) return false;
-    if (!/^#[0-9a-fA-F]{6}$/.test(pixel.color || "") || !faceForCell(pixel.x, pixel.y, size)) return false;
-    const key = `${pixel.x},${pixel.y}`;
-    if (seen.has(key)) return false;
-    seen.add(key);
-    return true;
-  }).slice(0, size * size * 6).map(pixel => ({ x: pixel.x, y: pixel.y, color: pixel.color.toLowerCase() })) : [];
+  const views = emptyViews(size);
+  if (data.views && typeof data.views === "object") {
+    for (const direction of DIRECTIONS) {
+      const source = data.views[direction];
+      if (!Array.isArray(source)) continue;
+      views[direction] = views[direction].map((_, index) => /^#[0-9a-fA-F]{6}$/.test(source[index] || "") ? source[index].toLowerCase() : null);
+    }
+  }
   const palette = Array.isArray(data.palette) ? data.palette.filter(color => /^#[0-9a-fA-F]{6}$/.test(color)).slice(0, 32) : [];
   const selectedColor = /^#[0-9a-fA-F]{6}$/.test(data.selectedColor || "") ? data.selectedColor.toLowerCase() : DEFAULT_PALETTE[0];
   if (!palette.some(color => color.toLowerCase() === selectedColor)) palette.push(selectedColor);
-  return { name: String(data.name || "untitled model").slice(0, 40), size, palette: palette.length ? palette : [...DEFAULT_PALETTE], selectedColor, pixels };
-}
-
-function faceForCell(x, y, size) {
-  const column = Math.floor(x / size);
-  const row = Math.floor(y / size);
-  return FACE_TILES.find(face => face.column === column && face.row === row) || null;
+  return { name: String(data.name || "untitled model").slice(0, 40), size, palette: palette.length ? palette : [...DEFAULT_PALETTE], selectedColor, views };
 }
 
 function cloneModel(model) {
@@ -140,14 +177,21 @@ function syncUI() {
   document.querySelector("#projectName").textContent = currentModel.name;
   if (document.activeElement !== modelNameInput) modelNameInput.value = currentModel.name;
   if (document.activeElement !== sizeSelect) sizeSelect.value = String(currentModel.size);
-  document.querySelector("#canvasDimensions").textContent = `${currentModel.size * 4} × ${currentModel.size * 3} UV PX`;
-  document.querySelector("#voxelCount").textContent = `${String(currentModel.pixels.length).padStart(3, "0")} PX`;
-  document.querySelector("#usedColors").textContent = `${String(new Set(currentModel.pixels.map(pixel => pixel.color)).size).padStart(2, "0")} COLORS`;
-  document.querySelector("#activeColorSwatch").style.background = currentModel.selectedColor;
-  document.querySelector("#activeColorHex").textContent = currentModel.selectedColor.toUpperCase();
+  document.querySelector("#canvasViewTitle").textContent = `${currentView[0].toUpperCase()}${currentView.slice(1)} view`;
+  document.querySelector("#canvasDimensions").textContent = `${currentModel.size} × ${currentModel.size} PX`;
+  const currentViewPixels = currentModel.views[currentView].filter(Boolean).length;
+  document.querySelector("#viewFillCount").textContent = `${String(currentViewPixels).padStart(3, "0")} / ${currentModel.size * currentModel.size} PX`;
+  document.querySelector("#voxelCount").textContent = `${String(buildVoxelMap(currentModel).size).padStart(3, "0")} VOXELS`;
   document.querySelector("#swatchGrid").innerHTML = currentModel.palette.map(color =>
     `<button class="swatch${color.toLowerCase() === currentModel.selectedColor.toLowerCase() ? " is-active" : ""}" data-color="${color}" title="${color}" aria-label="Select color ${color}" style="background:${color}"></button>`,
   ).join("");
+  document.querySelectorAll("[data-view]").forEach(button => {
+    const active = button.dataset.view === currentView;
+    button.classList.toggle("is-active", active);
+    button.setAttribute("aria-selected", String(active));
+    const painted = currentModel.views[button.dataset.view].filter(Boolean).length;
+    button.dataset.filled = String(painted > 0);
+  });
   document.querySelectorAll("[data-tool]").forEach(button => button.classList.toggle("is-active", button.dataset.tool === activeTool));
   syncHistoryButtons();
 }
@@ -163,59 +207,106 @@ function persistModel() {
 
 function drawPixelCanvas() {
   const size = currentModel.size;
-  const width = size * 4;
-  const height = size * 3;
-  if (pixelCanvas.width !== width || pixelCanvas.height !== height) {
-    pixelCanvas.width = width;
-    pixelCanvas.height = height;
+  if (pixelCanvas.width !== size || pixelCanvas.height !== size) {
+    pixelCanvas.width = size;
+    pixelCanvas.height = size;
   }
-  pixelContext.clearRect(0, 0, width, height);
-  for (const face of FACE_TILES) {
-    pixelContext.fillStyle = BASE_FACE_COLORS[face.name];
-    pixelContext.fillRect(face.column * size, face.row * size, size, size);
+  pixelContext.clearRect(0, 0, size, size);
+  currentModel.views[currentView].forEach((color, index) => {
+    if (!color) return;
+    pixelContext.fillStyle = color;
+    pixelContext.fillRect(index % size, Math.floor(index / size), 1, 1);
+  });
+  document.querySelector("#pixelGridOverlay").style.setProperty("--grid-size", size);
+}
+
+function buildVoxelMap(model) {
+  const size = model.size;
+  const voxelMap = new Map();
+  const { front, back, left, right } = model.views;
+  for (let y = 0; y < size; y += 1) {
+    for (let z = 0; z < size; z += 1) {
+      for (let x = 0; x < size; x += 1) {
+        const frontColor = front[y * size + x];
+        const backColor = back[y * size + size - 1 - x];
+        const leftColor = left[y * size + z];
+        const rightColor = right[y * size + size - 1 - z];
+        if (frontColor && backColor && leftColor && rightColor) {
+          voxelMap.set(`${x},${y},${z}`, { x, y, z, frontColor, backColor, leftColor, rightColor });
+        }
+      }
+    }
   }
-  for (const pixel of currentModel.pixels) {
-    pixelContext.fillStyle = pixel.color;
-    pixelContext.fillRect(pixel.x, pixel.y, 1, 1);
+  return voxelMap;
+}
+
+function colorForFace(voxel, direction) {
+  if (direction === "front") return voxel.frontColor;
+  if (direction === "back") return voxel.backColor;
+  if (direction === "left") return voxel.leftColor;
+  if (direction === "right") return voxel.rightColor;
+  const colors = [voxel.frontColor, voxel.backColor, voxel.leftColor, voxel.rightColor].map(color => new THREE.Color(color));
+  const average = colors.reduce((total, color) => total.add(color), new THREE.Color(0, 0, 0)).multiplyScalar(0.25);
+  const shade = direction === "top" ? 1.12 : 0.63;
+  average.r = Math.min(1, average.r * shade);
+  average.g = Math.min(1, average.g * shade);
+  average.b = Math.min(1, average.b * shade);
+  return average;
+}
+
+function createSurfaceGeometry(voxelMap, size) {
+  const positions = [];
+  const normals = [];
+  const colors = [];
+  const offset = (size - 1) / 2;
+  const triangleOrder = [0, 1, 2, 0, 2, 3];
+
+  for (const voxel of voxelMap.values()) {
+    const center = [voxel.x - offset, offset - voxel.y, voxel.z - offset];
+    for (const face of FACE_DEFS) {
+      const [dx, dy, dz] = face.delta;
+      if (voxelMap.has(`${voxel.x + dx},${voxel.y + dy},${voxel.z + dz}`)) continue;
+      const color = colorForFace(voxel, face.direction);
+      const colorValues = color instanceof THREE.Color ? [color.r, color.g, color.b] : new THREE.Color(color).toArray();
+      const corners = [
+        [-0.5, -0.5], [0.5, -0.5], [0.5, 0.5], [-0.5, 0.5],
+      ].map(([uAmount, vAmount]) => center.map((coordinate, axis) =>
+        coordinate + face.u[axis] * uAmount + face.v[axis] * vAmount,
+      ));
+      for (const vertexIndex of triangleOrder) {
+        positions.push(...corners[vertexIndex]);
+        normals.push(...face.normal);
+        colors.push(...colorValues);
+      }
+    }
   }
-  const grid = document.querySelector("#pixelGridOverlay");
-  grid.style.setProperty("--grid-cols", width);
-  grid.style.setProperty("--grid-rows", height);
-  const islandOverlay = document.querySelector("#uvIslandsOverlay");
-  islandOverlay.innerHTML = FACE_TILES.map(face =>
-    `<div class="uv-face uv-face-${face.name}" style="left:${face.column * 25}%;top:${face.row * 100 / 3}%;width:25%;height:${100 / 3}%"><span>${face.name.toUpperCase()}</span></div>`,
-  ).join("");
+
+  const geometry = new THREE.BufferGeometry();
+  geometry.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geometry.setAttribute("normal", new THREE.Float32BufferAttribute(normals, 3));
+  geometry.setAttribute("color", new THREE.Float32BufferAttribute(colors, 3));
+  geometry.computeBoundingSphere();
+  return geometry;
 }
 
 function rebuildGrid() {
+  const size = currentModel.size;
+  if (gridHelper && gridSize === size) {
+    gridHelper.visible = gridVisible;
+    return;
+  }
   if (gridHelper) {
     modelGroup.remove(gridHelper);
     gridHelper.geometry.dispose();
     gridHelper.material.dispose();
   }
-  const size = currentModel.size + 4;
-  gridHelper = new THREE.GridHelper(size, size, "#666b77", "#424650");
-  gridHelper.position.y = -(currentModel.size / 2) - 0.51;
+  gridHelper = new THREE.GridHelper(size + 4, size + 4, "#666b77", "#424650");
+  gridHelper.position.y = -(size / 2) - 0.51;
   gridHelper.material.opacity = 0.34;
   gridHelper.material.transparent = true;
   gridHelper.visible = gridVisible;
+  gridSize = size;
   modelGroup.add(gridHelper);
-}
-
-function makeUVGeometry(size) {
-  const geometry = new THREE.BoxGeometry(size, size, size);
-  const uv = geometry.attributes.uv;
-  FACE_TILES.forEach((face, faceIndex) => {
-    for (let vertex = faceIndex * 4; vertex < faceIndex * 4 + 4; vertex += 1) {
-      const sourceU = uv.getX(vertex);
-      const sourceV = uv.getY(vertex);
-      const u = (face.column + sourceU) / 4;
-      const v = 1 - (face.row + 1 - sourceV) / 3;
-      uv.setXY(vertex, u, v);
-    }
-  });
-  uv.needsUpdate = true;
-  return geometry;
 }
 
 function renderModel() {
@@ -225,31 +316,25 @@ function renderModel() {
     modelMesh.material.dispose();
     modelMesh = null;
   }
-  if (uvTexture) {
-    uvTexture.dispose();
-    uvTexture = null;
+  const voxelMap = buildVoxelMap(currentModel);
+  if (voxelMap.size) {
+    const geometry = createSurfaceGeometry(voxelMap, currentModel.size);
+    const material = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.88, metalness: 0, flatShading: true, side: THREE.DoubleSide });
+    modelMesh = new THREE.Mesh(geometry, material);
+    modelGroup.add(modelMesh);
   }
-  drawPixelCanvas();
-  uvTexture = new THREE.CanvasTexture(pixelCanvas);
-  uvTexture.colorSpace = THREE.SRGBColorSpace;
-  uvTexture.magFilter = THREE.NearestFilter;
-  uvTexture.minFilter = THREE.NearestFilter;
-  uvTexture.generateMipmaps = false;
-  uvTexture.needsUpdate = true;
-  const material = new THREE.MeshStandardMaterial({ map: uvTexture, roughness: 0.88, metalness: 0, flatShading: true });
-  modelMesh = new THREE.Mesh(makeUVGeometry(currentModel.size), material);
-  modelGroup.add(modelMesh);
   rebuildGrid();
   syncUI();
 }
 
 function renderAll() {
+  drawPixelCanvas();
   renderModel();
 }
 
 function applyModel(next) {
   currentModel = normalizeModel(next);
-  renderModel();
+  renderAll();
   resizeRenderer();
   persistModel();
 }
@@ -267,7 +352,7 @@ function resizeRenderer() {
   if (!width || !height) return;
   renderer.setSize(width, height, false);
   const aspect = width / height;
-  const frustum = currentModel.size * 0.88;
+  const frustum = currentModel.size * 0.86;
   camera.left = -frustum * aspect;
   camera.right = frustum * aspect;
   camera.top = frustum;
@@ -298,39 +383,30 @@ function animate() {
 
 function cellAt(event) {
   const rect = pixelCanvas.getBoundingClientRect();
-  const x = Math.floor((event.clientX - rect.left) / rect.width * pixelCanvas.width);
-  const y = Math.floor((event.clientY - rect.top) / rect.height * pixelCanvas.height);
-  return { x: Math.max(0, Math.min(pixelCanvas.width - 1, x)), y: Math.max(0, Math.min(pixelCanvas.height - 1, y)) };
+  return {
+    x: Math.max(0, Math.min(currentModel.size - 1, Math.floor((event.clientX - rect.left) / rect.width * currentModel.size))),
+    y: Math.max(0, Math.min(currentModel.size - 1, Math.floor((event.clientY - rect.top) / rect.height * currentModel.size))),
+  };
 }
 
 function editCell(cell) {
-  if (!faceForCell(cell.x, cell.y, currentModel.size)) return false;
-  const index = currentModel.pixels.findIndex(pixel => pixel.x === cell.x && pixel.y === cell.y);
+  const index = cell.y * currentModel.size + cell.x;
+  const pixels = currentModel.views[currentView];
   if (activeTool === "pick") {
-    const face = faceForCell(cell.x, cell.y, currentModel.size);
-    if (!face) return false;
-    currentModel.selectedColor = index >= 0 ? currentModel.pixels[index].color : BASE_FACE_COLORS[face.name];
-    if (!currentModel.palette.some(color => color.toLowerCase() === currentModel.selectedColor)) currentModel.palette.push(currentModel.selectedColor);
-    syncUI();
-    persistModel();
+    if (pixels[index]) {
+      currentModel.selectedColor = pixels[index];
+      syncUI();
+      persistModel();
+    }
     return false;
   }
-  if (activeTool === "erase") {
-    if (index < 0) return false;
-    if (!strokeChanged) {
-      remember();
-      strokeChanged = true;
-    }
-    currentModel.pixels.splice(index, 1);
-    return true;
-  }
-  if (index >= 0 && currentModel.pixels[index].color === currentModel.selectedColor) return false;
+  const nextColor = activeTool === "erase" ? null : currentModel.selectedColor;
+  if (pixels[index] === nextColor) return false;
   if (!strokeChanged) {
     remember();
     strokeChanged = true;
   }
-  if (index >= 0) currentModel.pixels[index].color = currentModel.selectedColor;
-  else currentModel.pixels.push({ ...cell, color: currentModel.selectedColor });
+  pixels[index] = nextColor;
   return true;
 }
 
@@ -344,8 +420,7 @@ function editSegment(from, to) {
   }
   if (changed) {
     drawPixelCanvas();
-    if (uvTexture) uvTexture.needsUpdate = true;
-    syncUI();
+    renderModel();
     persistModel();
   }
 }
@@ -363,14 +438,12 @@ pixelCanvas.addEventListener("pointerdown", event => {
   pixelCanvas.setPointerCapture(event.pointerId);
   editSegment(cell, cell);
 });
-
 pixelCanvas.addEventListener("pointermove", event => {
   if (!painting || !previousCell) return;
   const cell = cellAt(event);
   editSegment(previousCell, cell);
   previousCell = cell;
 });
-
 function endStroke() {
   painting = false;
   previousCell = null;
@@ -385,8 +458,12 @@ function setTool(tool) {
   pixelCanvas.style.cursor = tool === "erase" ? "cell" : tool === "pick" ? "copy" : "crosshair";
   syncUI();
 }
-
 document.querySelectorAll("[data-tool]").forEach(button => button.addEventListener("click", () => setTool(button.dataset.tool)));
+document.querySelectorAll("[data-view]").forEach(button => button.addEventListener("click", () => {
+  currentView = button.dataset.view;
+  drawPixelCanvas();
+  syncUI();
+}));
 document.querySelector("#swatchGrid").addEventListener("click", event => {
   const swatch = event.target.closest("[data-color]");
   if (!swatch) return;
@@ -400,24 +477,21 @@ modelNameInput.addEventListener("input", event => {
   document.querySelector("#projectName").textContent = currentModel.name;
   persistModel();
 });
-
 sizeSelect.addEventListener("change", event => {
   remember();
   const oldSize = currentModel.size;
-  currentModel.size = Number(event.target.value);
-  currentModel.pixels = currentModel.pixels.filter(pixel => {
-    const face = faceForCell(pixel.x, pixel.y, oldSize);
-    if (!face) return false;
-    const localX = pixel.x - face.column * oldSize;
-    const localY = pixel.y - face.row * oldSize;
-    return localX < currentModel.size && localY < currentModel.size;
-  }).map(pixel => {
-    const oldFace = faceForCell(pixel.x, pixel.y, oldSize);
-    const localX = pixel.x - oldFace.column * oldSize;
-    const localY = pixel.y - oldFace.row * oldSize;
-    return { ...pixel, x: oldFace.column * currentModel.size + localX, y: oldFace.row * currentModel.size + localY };
-  });
-  renderModel();
+  const nextSize = Number(event.target.value);
+  const views = emptyViews(nextSize);
+  for (const direction of DIRECTIONS) {
+    for (let y = 0; y < Math.min(oldSize, nextSize); y += 1) {
+      for (let x = 0; x < Math.min(oldSize, nextSize); x += 1) {
+        views[direction][y * nextSize + x] = currentModel.views[direction][y * oldSize + x];
+      }
+    }
+  }
+  currentModel.size = nextSize;
+  currentModel.views = views;
+  renderAll();
   resizeRenderer();
   focusModel();
   persistModel();
@@ -447,7 +521,6 @@ document.querySelector("#redoButton").addEventListener("click", () => {
   undoStack.push(cloneModel(currentModel));
   applyModel(next);
 });
-
 document.querySelector("#gridButton").addEventListener("click", event => {
   gridVisible = !gridVisible;
   document.querySelector("#pixelGridOverlay").classList.toggle("is-hidden", !gridVisible);
@@ -469,8 +542,9 @@ document.querySelector("#zoomOutButton").addEventListener("click", () => {
 controls.addEventListener("change", updateZoomReadout);
 
 document.querySelector("#saveButton").addEventListener("click", () => {
-  downloadBlob(new Blob([JSON.stringify({ ...currentModel, uvLayout: "cube-cross-v1" }, null, 2)], { type: "application/json" }), `${fileName(currentModel.name)}.json`);
-  showToast("UV model saved as JSON");
+  const project = { ...currentModel, projectFormat: "four-view-voxel-v1" };
+  downloadBlob(new Blob([JSON.stringify(project, null, 2)], { type: "application/json" }), `${fileName(currentModel.name)}.json`);
+  showToast("Four-view model saved as JSON");
 });
 document.querySelector("#importButton").addEventListener("click", () => document.querySelector("#fileInput").click());
 document.querySelector("#fileInput").addEventListener("change", async event => {
@@ -478,39 +552,47 @@ document.querySelector("#fileInput").addEventListener("change", async event => {
   if (!file) return;
   try {
     const parsed = JSON.parse(await file.text());
-    if (!Array.isArray(parsed.pixels)) throw new Error("Missing UV pixels");
+    if (!parsed.views || !DIRECTIONS.every(direction => Array.isArray(parsed.views[direction]))) throw new Error("Missing views");
     remember();
     applyModel(parsed);
     focusModel();
-    showToast("UV texture imported");
+    showToast("Four-view model imported");
   } catch {
-    showToast("Could not read that UV model");
+    showToast("Could not read that model file");
   } finally {
     event.target.value = "";
   }
 });
 document.querySelector("#exportButton").addEventListener("click", () => {
-  drawPixelCanvas();
-  pixelCanvas.toBlob(blob => {
+  const scale = 32;
+  const image = document.createElement("canvas");
+  image.width = currentModel.size * scale;
+  image.height = currentModel.size * scale;
+  const context = image.getContext("2d");
+  currentModel.views[currentView].forEach((color, index) => {
+    if (!color) return;
+    context.fillStyle = color;
+    context.fillRect((index % currentModel.size) * scale, Math.floor(index / currentModel.size) * scale, scale, scale);
+  });
+  image.toBlob(blob => {
     if (!blob) return showToast("PNG export failed");
-    downloadBlob(blob, `${fileName(currentModel.name)}-uv.png`);
-    showToast("UV atlas exported as PNG");
+    downloadBlob(blob, `${fileName(currentModel.name)}-${currentView}.png`);
+    showToast(`${currentView[0].toUpperCase()}${currentView.slice(1)} view exported as PNG`);
   }, "image/png");
 });
-
 document.querySelector("#newProjectButton").addEventListener("click", () => {
   remember();
-  currentModel = { name: "untitled model", size: 16, palette: [...DEFAULT_PALETTE], selectedColor: DEFAULT_PALETTE[0], pixels: [] };
-  renderModel();
+  currentModel = { name: "untitled model", size: 16, palette: [...DEFAULT_PALETTE], selectedColor: DEFAULT_PALETTE[0], views: emptyViews(16) };
+  currentView = "front";
+  renderAll();
   focusModel();
   persistModel();
-  showToast("Blank UV texture ready");
+  showToast("Blank four-view model ready");
 });
 
 function fileName(name) {
-  return name.trim().toLowerCase().replace(/[^a-z0-9-_]+/g, "-").replace(/^-|-$/g, "") || "uv-model";
+  return name.trim().toLowerCase().replace(/[^a-z0-9-_]+/g, "-").replace(/^-|-$/g, "") || "pixel-model";
 }
-
 function downloadBlob(blob, name) {
   const link = document.createElement("a");
   link.href = URL.createObjectURL(blob);
@@ -537,7 +619,6 @@ window.addEventListener("keydown", event => {
 
 window.addEventListener("resize", resizeRenderer);
 new ResizeObserver(resizeRenderer).observe(viewport);
-
 try {
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored) currentModel = normalizeModel(JSON.parse(stored));
@@ -545,9 +626,10 @@ try {
   currentModel = makeStarterModel();
 }
 
-camera.position.set(currentModel.size * 1.8, currentModel.size * 1.55, currentModel.size * 2.1);
+camera.position.set(currentModel.size * 1.8, currentModel.size * 1.5, currentModel.size * 2.1);
 camera.lookAt(controls.target);
-renderAll();
+drawPixelCanvas();
+renderModel();
 resizeRenderer();
 updateZoomReadout();
 animate();
